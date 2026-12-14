@@ -1,0 +1,114 @@
+name: "Vertical Video QA"
+description: "Automated 9:16 short-form video pre-flight QA (resolution, SAR/DAR, FPS, EBU R128 LUFS, dead silence, letterboxing, and contact sheet)."
+author: "David Oropeza"
+
+branding:
+  icon: "film"
+  color: "purple"
+
+inputs:
+  target:
+    description: "Path to a video file or directory of vertical videos."
+    required: true
+  width:
+    description: "Expected video width (default: 1080)."
+    required: false
+    default: "1080"
+  height:
+    description: "Expected video height (default: 1920)."
+    required: false
+    default: "1920"
+  min-fps:
+    description: "Minimum FPS (default: 23.9)."
+    required: false
+    default: "23.9"
+  min-lufs:
+    description: "Minimum integrated loudness in LUFS (default: -18.0)."
+    required: false
+    default: "-18.0"
+  max-lufs:
+    description: "Maximum integrated loudness in LUFS (default: -10.0)."
+    required: false
+    default: "-10.0"
+  max-silence-sec:
+    description: "Maximum allowed dead-silence duration in seconds (default: 0.25)."
+    required: false
+    default: "0.25"
+  max-border-ratio:
+    description: "Maximum allowed black-bar border ratio (default: 0.08)."
+    required: false
+    default: "0.08"
+  contact-sheet-dir:
+    description: "Directory to save 6-frame contact sheet PNGs."
+    required: false
+    default: "video-qa-sheets"
+  json-out:
+    description: "Path to save JSON report."
+    required: false
+    default: "video-qa-report.json"
+  md-out:
+    description: "Path to save Markdown report."
+    required: false
+    default: "video-qa-report.md"
+
+outputs:
+  status:
+    description: "QA outcome: PASS or FAIL."
+    value: ${{ steps.qa.outputs.status }}
+  report-json:
+    description: "Path to generated JSON report."
+    value: ${{ inputs.json-out }}
+  report-md:
+    description: "Path to generated Markdown report."
+    value: ${{ inputs.md-out }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Ensure FFmpeg is installed
+      shell: bash
+      run: |
+        if ! command -v ffmpeg >/dev/null 2>&1; then
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+        fi
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install vertical-video-qa
+      shell: bash
+      run: |
+        python -m pip install --upgrade pip
+        python -m pip install "${{ github.action_path }}"
+
+    - name: Run Vertical Video QA
+      id: qa
+      shell: bash
+      run: |
+        set +e
+        vertical-video-qa "${{ inputs.target }}" \
+          --width "${{ inputs.width }}" \
+          --height "${{ inputs.height }}" \
+          --min-fps "${{ inputs.min-fps }}" \
+          --min-lufs "${{ inputs.min-lufs }}" \
+          --max-lufs "${{ inputs.max-lufs }}" \
+          --max-silence-sec "${{ inputs.max-silence-sec }}" \
+          --max-border-ratio "${{ inputs.max-border-ratio }}" \
+          --contact-sheet-dir "${{ inputs.contact-sheet-dir }}" \
+          --json-out "${{ inputs.json-out }}" \
+          --md-out "${{ inputs.md-out }}"
+        RC=$?
+        set -e
+
+        if [ -f "${{ inputs.md-out }}" ]; then
+          cat "${{ inputs.md-out }}" >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+        if [ "$RC" -eq 0 ]; then
+          echo "status=PASS" >> "$GITHUB_OUTPUT"
+        else
+          echo "status=FAIL" >> "$GITHUB_OUTPUT"
+        fi
+        exit "$RC"
